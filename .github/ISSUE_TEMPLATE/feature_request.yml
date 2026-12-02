@@ -1,0 +1,23 @@
+name: Feature Request
+description: Propose a new asset format, validation rule, or API improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this solve for consumers of ropix-assets?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Describe the proposed API, data representation, or behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Dependency and scope impact
+      description: Does this require new crates or affect CPU-only / untrusted-input guarantees?

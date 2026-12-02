@@ -1,0 +1,34 @@
+[package]
+name = "ropix-assets"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MPL-2.0"
+repository = "https://github.com/Ropix-Engine/ropix-assets"
+homepage = "https://ropix.studio"
+description = "A Rust asset importing and processing library for real-time 3D applications."
+keywords = ["gamedev", "gltf", "3d", "assets", "mesh"]
+categories = ["game-development", "rendering::data-formats", "multimedia::images"]
+readme = "README.md"
+exclude = [
+    ".github/",
+    "AGENTS.md",
+]
+
+[features]
+default = []
+serde = ["dep:serde", "glam/serde"]
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+glam = { version = "0.33", features = ["bytemuck"] }
+gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1.0", features = ["derive"], optional = true }
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[[bench]]
+name = "import_bench"
+harness = false
