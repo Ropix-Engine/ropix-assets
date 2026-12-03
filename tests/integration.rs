@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use ropix_assets::{
-    AlphaMode, AssetFormat, ChannelProperty, ColorSpace, ExternalResources, ImportOptions,
-    Interpolation, import, import_bytes, model_dependencies,
+    AlphaMode, AssetFormat, ChannelProperty, ColorSpace, Error, ExternalResources, ImportOptions,
+    Interpolation, KeyframeValue, MinFilter, WrappingMode, import, import_bytes,
+    model_dependencies,
 };
 use std::{fs, io::Cursor};
 
@@ -110,7 +111,7 @@ fn imports_textured_multi_material_glb_from_bytes() {
           "nodes": [{{ "mesh": 0 }}],
           "meshes": [{{
             "primitives": [
-              {{ "attributes": {{ "POSITION": 0, "TEXCOORD_0": 1 }}, "indices": 2, "material": 0 }},
+              {{ "attributes": {{ "POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1 }}, "indices": 2, "material": 0 }},
               {{ "attributes": {{ "POSITION": 0, "TEXCOORD_0": 1 }}, "indices": 2, "material": 1 }}
             ]
           }}],
@@ -123,7 +124,7 @@ fn imports_textured_multi_material_glb_from_bytes() {
                 "roughnessFactor": 0.6,
                 "baseColorTexture": {{ "index": 0 }}
               }},
-              "normalTexture": {{ "index": 1, "scale": 0.75 }},
+              "normalTexture": {{ "index": 1, "scale": 0.75, "texCoord": 1 }},
               "alphaMode": "MASK",
               "alphaCutoff": 0.4,
               "doubleSided": true
@@ -134,7 +135,8 @@ fn imports_textured_multi_material_glb_from_bytes() {
               "alphaMode": "BLEND"
             }}
           ],
-          "textures": [{{ "source": 0 }}, {{ "source": 1 }}],
+          "textures": [{{ "source": 0 }}, {{ "source": 1, "sampler": 0 }}],
+          "samplers": [{{ "minFilter": 9987, "wrapS": 33071 }}],
           "images": [
             {{ "name": "albedo", "bufferView": 3, "mimeType": "image/png" }},
             {{ "name": "normal", "bufferView": 4, "mimeType": "image/png" }}
@@ -177,6 +179,27 @@ fn imports_textured_multi_material_glb_from_bytes() {
     assert!(m0.double_sided);
     assert_eq!(m0.base_color_texture, Some(0));
     assert_eq!(m0.normal_texture, Some(1));
+    let sampling = m0.texture_sampling[1].unwrap();
+    assert_eq!(sampling.tex_coord, 1);
+    let sampler = sampling.sampler.unwrap();
+    assert_eq!(sampler.min, Some(MinFilter::LinearMipmapLinear));
+    assert_eq!(
+        sampler.wrap,
+        [WrappingMode::ClampToEdge, WrappingMode::Repeat]
+    );
+    let part = &asset.meshes[0].parts[0];
+    assert_eq!(part.uv_set, 0);
+    assert_eq!(part.tex_coords[&1][1], [1.0, 0.0]);
+
+    let mut opts = ImportOptions::default();
+    opts.limits.max_total_texture_bytes = 16;
+    assert!(matches!(
+        import_bytes(&glb, None, &opts),
+        Err(Error::LimitExceeded {
+            what: "decoded texture bytes",
+            ..
+        })
+    ));
 
     let m1 = &asset.materials[1];
     assert_eq!(m1.alpha_mode, AlphaMode::Blend);
@@ -210,6 +233,14 @@ fn imports_skinned_animated_glb() {
         ],
     );
 
+    let (cubic_off, cubic_len) = push_f32s(
+        &mut bin,
+        &[
+            0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0,
+            14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0,
+        ],
+    );
+
     let json = format!(
         r#"{{
           "asset": {{ "version": "2.0" }},
@@ -232,8 +263,14 @@ fn imports_skinned_animated_glb() {
           }}],
           "animations": [{{
             "name": "Swing",
-            "samplers": [{{ "input": 5, "output": 6, "interpolation": "LINEAR" }}],
-            "channels": [{{ "sampler": 0, "target": {{ "node": 1, "path": "rotation" }} }}]
+            "samplers": [
+              {{ "input": 5, "output": 6, "interpolation": "LINEAR" }},
+              {{ "input": 5, "output": 7, "interpolation": "CUBICSPLINE" }}
+            ],
+            "channels": [
+              {{ "sampler": 0, "target": {{ "node": 1, "path": "rotation" }} }},
+              {{ "sampler": 1, "target": {{ "node": 2, "path": "translation" }} }}
+            ]
           }}],
           "buffers": [{{ "byteLength": {} }}],
           "bufferViews": [
@@ -243,7 +280,8 @@ fn imports_skinned_animated_glb() {
             {{ "buffer": 0, "byteOffset": {wgt_off}, "byteLength": {wgt_len} }},
             {{ "buffer": 0, "byteOffset": {ibm_off}, "byteLength": {ibm_len} }},
             {{ "buffer": 0, "byteOffset": {t_off}, "byteLength": {t_len} }},
-            {{ "buffer": 0, "byteOffset": {rot_off}, "byteLength": {rot_len} }}
+            {{ "buffer": 0, "byteOffset": {rot_off}, "byteLength": {rot_len} }},
+            {{ "buffer": 0, "byteOffset": {cubic_off}, "byteLength": {cubic_len} }}
           ],
           "accessors": [
             {{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] }},
@@ -252,7 +290,8 @@ fn imports_skinned_animated_glb() {
             {{ "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4" }},
             {{ "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" }},
             {{ "bufferView": 5, "componentType": 5126, "count": 3, "type": "SCALAR", "min": [0.0], "max": [1.0] }},
-            {{ "bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC4" }}
+            {{ "bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC4" }},
+            {{ "bufferView": 7, "componentType": 5126, "count": 9, "type": "VEC3" }}
           ]
         }}"#,
         bin.len()
@@ -270,10 +309,24 @@ fn imports_skinned_animated_glb() {
     let clip = &asset.animations[0];
     assert_eq!(clip.name, "Swing");
     assert!((clip.duration - 1.0).abs() < 1e-6);
-    assert_eq!(clip.channels.len(), 1);
+    assert_eq!(clip.channels.len(), 2);
     assert_eq!(clip.channels[0].property, ChannelProperty::Rotation);
     assert_eq!(clip.channels[0].interpolation, Interpolation::Linear);
     assert_eq!(clip.channels[0].keyframes.len(), 3);
+    let cubic = &clip.channels[1];
+    assert_eq!(cubic.interpolation, Interpolation::CubicSpline);
+    assert_eq!(cubic.keyframes[1].time, 0.5);
+    assert_eq!(
+        cubic.keyframes[1].value,
+        KeyframeValue::Vec3([10.0, 11.0, 12.0])
+    );
+    assert_eq!(
+        cubic.keyframes[1].tangents,
+        Some([
+            KeyframeValue::Vec3([7.0, 8.0, 9.0]),
+            KeyframeValue::Vec3([13.0, 14.0, 15.0]),
+        ])
+    );
 }
 
 #[test]
@@ -282,6 +335,7 @@ fn imports_external_gltf_with_dependencies_and_standalone_jpeg() {
     let mut bin = Vec::new();
     let (pos_off, pos_len) = push_f32s(&mut bin, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     let (idx_off, idx_len) = push_u16s(&mut bin, &[0, 1, 2]);
+    let (uv_off, uv_len) = push_f32s(&mut bin, &[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
     fs::write(dir.path().join("mesh.bin"), &bin).unwrap();
     fs::write(dir.path().join("tex.jpg"), minimal_jpeg()).unwrap();
 
@@ -291,18 +345,20 @@ fn imports_external_gltf_with_dependencies_and_standalone_jpeg() {
           "scene": 0,
           "scenes": [{{ "nodes": [0] }}],
           "nodes": [{{ "mesh": 0 }}],
-          "meshes": [{{ "primitives": [{{ "attributes": {{ "POSITION": 0 }}, "indices": 1, "material": 0 }}] }}],
+          "meshes": [{{ "primitives": [{{ "attributes": {{ "POSITION": 0, "TEXCOORD_0": 2 }}, "indices": 1, "material": 0 }}] }}],
           "materials": [{{ "pbrMetallicRoughness": {{ "baseColorTexture": {{ "index": 0 }} }} }}],
           "textures": [{{ "source": 0 }}],
           "images": [{{ "uri": "tex.jpg" }}],
           "buffers": [{{ "uri": "mesh.bin", "byteLength": {} }}],
           "bufferViews": [
             {{ "buffer": 0, "byteOffset": {pos_off}, "byteLength": {pos_len} }},
-            {{ "buffer": 0, "byteOffset": {idx_off}, "byteLength": {idx_len} }}
+            {{ "buffer": 0, "byteOffset": {idx_off}, "byteLength": {idx_len} }},
+            {{ "buffer": 0, "byteOffset": {uv_off}, "byteLength": {uv_len} }}
           ],
           "accessors": [
             {{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] }},
-            {{ "bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR" }}
+            {{ "bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR" }},
+            {{ "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2" }}
           ]
         }}"#,
         bin.len()
@@ -318,6 +374,21 @@ fn imports_external_gltf_with_dependencies_and_standalone_jpeg() {
     assert_eq!(asset.meshes.len(), 1);
     assert_eq!(asset.textures.len(), 1);
     assert_eq!(asset.dependencies.len(), 2);
+
+    #[cfg(unix)]
+    {
+        // dependency paths should retain the URI name, even when it is a local symlink
+        use std::os::unix::fs::symlink;
+        let link = dir.path().join("linked.jpg");
+        symlink(dir.path().join("tex.jpg"), &link).unwrap();
+        let json = fs::read_to_string(&gltf_path)
+            .unwrap()
+            .replace("tex.jpg", "linked.jpg");
+        fs::write(&gltf_path, json).unwrap();
+        let asset = import(&gltf_path, &ImportOptions::with_root(dir.path())).unwrap();
+        assert!(asset.dependencies.contains(&link));
+        assert_eq!(asset.textures.len(), 1);
+    }
 
     // denying external resources must fail cleanly
     let deny_opts = ImportOptions {

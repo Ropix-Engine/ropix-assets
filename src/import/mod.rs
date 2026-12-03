@@ -17,7 +17,8 @@ use crate::{
     },
 };
 use std::{
-    fs,
+    fs::{self, File},
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -43,8 +44,14 @@ pub struct ResourceLimits {
     pub max_indices: usize,
     pub max_nodes: usize,
     pub max_texture_dim: u32,
+    /// Maximum decoded bytes for any one texture.
     pub max_texture_alloc: u64,
+    /// Maximum retained RGBA bytes for all textures in one model.
+    pub max_total_texture_bytes: u64,
+    /// Maximum joints, including ancestor nodes, across all used skins.
     pub max_joints: usize,
+    /// Maximum explicit joints in a single skin. Reduce this to fit a renderer's palette.
+    pub max_skin_joints: usize,
     pub max_keyframes: usize,
 }
 
@@ -57,7 +64,9 @@ impl Default for ResourceLimits {
             max_nodes: 8192,
             max_texture_dim: DEFAULT_MAX_TEXTURE_DIM,
             max_texture_alloc: DEFAULT_MAX_TEXTURE_ALLOC,
+            max_total_texture_bytes: 256 * 1024 * 1024,
             max_joints: MAX_SKELETON_JOINTS,
+            max_skin_joints: MAX_SKELETON_JOINTS,
             max_keyframes: 1_000_000,
         }
     }
@@ -121,16 +130,7 @@ pub struct ImportedAsset {
 /// imports a 3D model (glTF/GLB) or standalone texture (PNG/JPEG) from disk.
 pub fn import(path: impl AsRef<Path>, options: &ImportOptions) -> Result<ImportedAsset> {
     let path = path.as_ref();
-    let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
-    let size = meta.len() as usize;
-    if size > options.limits.max_file_bytes {
-        return Err(Error::LimitExceeded {
-            what: "file size",
-            actual: size,
-            limit: options.limits.max_file_bytes,
-        });
-    }
-    let bytes = fs::read(path).map_err(|e| Error::io(path, e))?;
+    let bytes = read_file(path, options.limits.max_file_bytes)?;
     let format = detect_format(Some(path), &bytes)
         .ok_or_else(|| Error::UnsupportedFormat(path.display().to_string()))?;
 
@@ -211,4 +211,43 @@ pub fn import_bytes(
             })
         }
     }
+}
+
+pub(crate) fn check_limit(what: &'static str, actual: usize, limit: usize) -> Result<()> {
+    if actual > limit {
+        return Err(Error::LimitExceeded {
+            what,
+            actual,
+            limit,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    if !fs::metadata(path)
+        .map_err(|e| Error::io(path, e))?
+        .is_file()
+    {
+        return Err(Error::InvalidPath(path.display().to_string()));
+    }
+    let file = File::open(path).map_err(|e| Error::io(path, e))?;
+    read_bounded(path, file, limit)
+}
+
+fn read_bounded(path: &Path, file: File, limit: usize) -> Result<Vec<u8>> {
+    let meta = file.metadata().map_err(|e| Error::io(path, e))?;
+    if !meta.is_file() {
+        return Err(Error::InvalidPath(path.display().to_string()));
+    }
+    let size = usize::try_from(meta.len()).unwrap_or(usize::MAX);
+    check_limit("file size", size, limit)?;
+
+    // the file can grow between the metadata check and the read
+    let mut bytes = Vec::new();
+    file.take((limit as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| Error::io(path, e))?;
+    check_limit("file size", bytes.len(), limit)?;
+    Ok(bytes)
 }

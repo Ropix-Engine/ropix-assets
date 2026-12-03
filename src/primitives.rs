@@ -78,6 +78,8 @@ fn single_part(name: &str, vertices: Vec<Vertex>, indices: Vec<u32>) -> Mesh {
             material: None,
             tangents: None,
             colors: None,
+            uv_set: 0,
+            tex_coords: Default::default(),
         }],
         bounds,
     }
@@ -115,9 +117,10 @@ pub fn plane() -> Mesh {
     single_part("plane", vertices, indices)
 }
 
+/// Generates a unit sphere with up to 512 slices and stacks.
 pub fn sphere(slices: u32, stacks: u32) -> Mesh {
-    let slices = slices.max(3);
-    let stacks = stacks.max(2);
+    let slices = slices.clamp(3, 512);
+    let stacks = stacks.clamp(2, 512);
     let mut vertices = Vec::with_capacity(((slices + 1) * (stacks + 1)) as usize);
     let mut indices = Vec::with_capacity((slices * stacks * 6) as usize);
     let radius = 0.5_f32;
@@ -148,8 +151,9 @@ pub fn sphere(slices: u32, stacks: u32) -> Mesh {
     single_part("sphere", vertices, indices)
 }
 
+/// Generates a unit cylinder with up to 512 segments.
 pub fn cylinder(segments: u32) -> Mesh {
-    let segments = segments.max(3);
+    let segments = segments.clamp(3, 512);
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let r = 0.5_f32;
@@ -190,9 +194,10 @@ pub fn cylinder(segments: u32) -> Mesh {
     single_part("cylinder", vertices, indices)
 }
 
+/// Generates a unit capsule with up to 512 slices and 256 stacks per hemisphere.
 pub fn capsule(slices: u32, hemi_stacks: u32) -> Mesh {
-    let slices = slices.max(3);
-    let hemi_stacks = hemi_stacks.max(1);
+    let slices = slices.clamp(3, 512);
+    let hemi_stacks = hemi_stacks.clamp(1, 256);
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let r = 0.35_f32;
@@ -300,8 +305,9 @@ pub fn wedge() -> Mesh {
     single_part("wedge", vertices, indices)
 }
 
+/// Generates a unit cone with up to 512 segments.
 pub fn cone(segments: u32) -> Mesh {
-    let segments = segments.max(3);
+    let segments = segments.clamp(3, 512);
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let r = 0.5_f32;

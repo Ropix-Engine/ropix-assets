@@ -13,9 +13,53 @@ pub enum AlphaMode {
     Blend,
 }
 
+/// Magnification filter for a texture binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MagFilter {
+    Nearest,
+    Linear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MinFilter {
+    Nearest,
+    Linear,
+    NearestMipmapNearest,
+    LinearMipmapNearest,
+    NearestMipmapLinear,
+    LinearMipmapLinear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum WrappingMode {
+    ClampToEdge,
+    MirroredRepeat,
+    Repeat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TextureSampler {
+    pub mag: Option<MagFilter>,
+    pub min: Option<MinFilter>,
+    /// Horizontal and vertical wrap modes, in that order.
+    pub wrap: [WrappingMode; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TextureSampling {
+    pub tex_coord: u32,
+    pub sampler: Option<TextureSampler>,
+}
+
 /// CPU-side PBR material description extracted from an asset.
 ///
-/// texture indices reference `ImportedAsset::textures`:
+/// texture indices reference `ImportedAsset::textures`. Interpret color space per role,
+/// since the same decoded image may be bound to multiple roles.
 /// - `base_color_texture` and `emissive_texture` store sRGB color data.
 /// - `normal_texture`, `metallic_roughness_texture`, and `occlusion_texture` store linear data.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +80,9 @@ pub struct Material {
     pub metallic_roughness_texture: Option<usize>,
     pub emissive_texture: Option<usize>,
     pub occlusion_texture: Option<usize>,
+    /// Sampling for base color, normal, metallic-roughness, emissive and occlusion, in order.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub texture_sampling: [Option<TextureSampling>; 5],
 }
 
 impl Default for Material {
@@ -56,6 +103,7 @@ impl Default for Material {
             metallic_roughness_texture: None,
             emissive_texture: None,
             occlusion_texture: None,
+            texture_sampling: [None; 5],
         }
     }
 }

@@ -5,8 +5,9 @@
 use crate::error::{Error, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use std::collections::BTreeMap;
 
-/// interleaved 56-byte vertex matching standard rigid and 4-bone skinned meshes.
+/// interleaved 64-byte vertex matching standard rigid and 4-bone skinned meshes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -51,8 +52,12 @@ impl Bounds {
         if !min.is_finite() || !max.is_finite() {
             return Err(Error::InvalidMesh("mesh bounds are not finite".into()));
         }
-        let center = (min + max) * 0.5;
-        let radius = ((max - min).length() * 0.5).max(0.01);
+        let center = min * 0.5 + max * 0.5;
+        let radius = (max.as_dvec3() - min.as_dvec3()).length() * 0.5;
+        if !min.cmple(max).all() || radius > f64::from(f32::MAX) {
+            return Err(Error::InvalidMesh("invalid mesh bounds".into()));
+        }
+        let radius = (radius as f32).max(0.01);
         Ok(Self {
             min,
             max,
@@ -85,6 +90,12 @@ pub struct MeshPart {
     pub material: Option<usize>,
     pub tangents: Option<Vec<[f32; 4]>>,
     pub colors: Option<Vec<[f32; 4]>>,
+    /// The glTF UV set stored in each vertex's `uv` field.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uv_set: u32,
+    /// Additional UV sets used by this part's material.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tex_coords: BTreeMap<u32, Vec<[f32; 2]>>,
 }
 
 impl MeshPart {
@@ -115,6 +126,15 @@ impl MeshPart {
                     "vertex contains non-finite attribute".into(),
                 ));
             }
+        }
+        if self
+            .tex_coords
+            .values()
+            .any(|uv| uv.len() != vcount || !uv.iter().flatten().all(|v| v.is_finite()))
+        {
+            return Err(Error::InvalidMesh(
+                "invalid extra texture coordinates".into(),
+            ));
         }
         if let Some(tangents) = &self.tangents
             && (tangents.len() != vcount
@@ -167,6 +187,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn vertex_layout_matches_interleaved_buffers() {
+        assert_eq!(size_of::<Vertex>(), 64);
+        assert_eq!(std::mem::offset_of!(Vertex, uv), 24);
+        assert_eq!(std::mem::offset_of!(Vertex, joints), 32);
+        assert_eq!(std::mem::offset_of!(Vertex, weights), 48);
+    }
+
+    #[test]
     fn validates_mesh_part_indices_and_finiteness() {
         let mut part = MeshPart {
             vertices: vec![
@@ -179,6 +207,8 @@ mod tests {
             material: None,
             tangents: None,
             colors: None,
+            uv_set: 0,
+            tex_coords: BTreeMap::new(),
         };
         part.validate().unwrap();
 

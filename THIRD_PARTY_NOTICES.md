@@ -6,6 +6,8 @@
 
 | Crate | License | Repository |
 | --- | --- | --- |
+| `base64` | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| `cap-std` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/cap-std |
 | `bytemuck` | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/bytemuck |
 | `glam` | MIT OR Apache-2.0 | https://github.com/bitshifter/glam-rs |
 | `gltf` | MIT OR Apache-2.0 | https://github.com/gltf-rs/gltf |

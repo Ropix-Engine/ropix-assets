@@ -14,7 +14,7 @@ Note: `ropix-assets` is open source under MPL-2.0. Ropix Engine itself remains p
 ## Implemented functionality
 
 - **Mesh importing and validation**: vertex positions, normals (with optional automatic generation), texture coordinates, optional tangents and vertex colors, triangle indices, negative-determinant winding correction, bounding spheres/AABBs, joint indices, and normalized 4-bone skinning weights.
-- **Material importing**: PBR metallic-roughness factors, base color, normal maps and scale, emissive factor and maps, occlusion maps and strength, alpha modes (`Auto`, `Opaque`, `Mask`, `Blend`), alpha cutoff, double-sided flag, and texture color-space metadata (`Srgb` vs `Linear`).
+- **Material importing**: PBR metallic-roughness factors, base color, normal maps and scale, emissive factor and maps, occlusion maps and strength, alpha modes (`Auto`, `Opaque`, `Mask`, `Blend`), alpha cutoff, double-sided flag, per-texture UV sets and samplers, and color space by material role.
 - **Texture decoding**: CPU-side PNG and JPEG decoding to RGBA8 with configurable dimension and memory limits, transparency detection, and thumbnail generation.
 - **Skeletons and animations**: joint hierarchies, inverse bind matrices, cycle detection, skinning matrix evaluation (`global * inverse_bind`), and skeletal animation channels (translation, rotation, scale; step, linear, and cubic spline interpolation).
 - **Procedural primitives**: unit-scale CPU mesh generators for `cube`, `plane`, `sphere`, `cylinder`, `capsule`, `wedge`, and `cone`.
@@ -62,7 +62,7 @@ let asset = import_bytes(glb_bytes, None, &opts)?;
 
 ## Development and testing
 
-Requires stable Rust (MSRV 1.96, Rust 2024 edition).
+Requires Rust 1.96 or later (2024 edition).
 
 ```bash
 cargo fmt --all -- --check
@@ -77,8 +77,8 @@ cargo bench --locked --bench import_bench
 ## Known limitations
 
 - Only triangle primitive topology (`Mode::Triangles`) is supported; points, lines, and triangle strips are rejected.
-- Morph targets (blend shapes) and non-skeletal node animation channels are skipped with a non-fatal `ImportWarning`.
-- Cubic spline animation channels currently sample keyframe values without storing separate in/out tangent vectors.
+- Morph-target geometry is rejected. Non-skeletal animation channels are skipped with an `ImportWarning`.
+- Cubic spline keyframes preserve incoming and outgoing tangents. Playback is the caller’s responsibility.
 - KTX2, Basis Universal, Draco mesh compression, and glTF material extensions beyond core PBR metallic-roughness are not yet supported.
 - Untrusted input validation and resource limits mitigate common parser hazards, but no parser should be treated as unconditionally immune to adversarial inputs.
 
