@@ -38,6 +38,15 @@ pub fn asset_path(root: &Path, relative: &str) -> Result<PathBuf> {
 /// rejects remote schemes (`http:`, `https:`, `file:`, etc.), percent-encoded
 /// traversal attempts, absolute paths, and symlinks escaping `root`.
 pub fn resolve_external_uri(base_dir: &Path, root: &Path, uri: &str) -> Result<PathBuf> {
+    let (path, _, _) = external_target(base_dir, root, uri)?;
+    Ok(path)
+}
+
+pub(crate) fn external_target(
+    base_dir: &Path,
+    root: &Path,
+    uri: &str,
+) -> Result<(PathBuf, PathBuf, PathBuf)> {
     if !safe_relative(uri) || uri.contains(['%', '?', '#']) {
         return Err(Error::UnsupportedUri(uri.to_owned()));
     }
@@ -55,7 +64,7 @@ pub fn resolve_external_uri(base_dir: &Path, root: &Path, uri: &str) -> Result<P
         });
     }
     // preserve the joined path so gltf uri references stay aligned with the model folder
-    Ok(path)
+    Ok((path, resolved, root_canon))
 }
 
 #[cfg(test)]

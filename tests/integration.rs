@@ -375,6 +375,21 @@ fn imports_external_gltf_with_dependencies_and_standalone_jpeg() {
     assert_eq!(asset.textures.len(), 1);
     assert_eq!(asset.dependencies.len(), 2);
 
+    #[cfg(unix)]
+    {
+        // dependency paths should retain the URI name, even when it is a local symlink
+        use std::os::unix::fs::symlink;
+        let link = dir.path().join("linked.jpg");
+        symlink(dir.path().join("tex.jpg"), &link).unwrap();
+        let json = fs::read_to_string(&gltf_path)
+            .unwrap()
+            .replace("tex.jpg", "linked.jpg");
+        fs::write(&gltf_path, json).unwrap();
+        let asset = import(&gltf_path, &ImportOptions::with_root(dir.path())).unwrap();
+        assert!(asset.dependencies.contains(&link));
+        assert_eq!(asset.textures.len(), 1);
+    }
+
     // denying external resources must fail cleanly
     let deny_opts = ImportOptions {
         external_resources: ExternalResources::Deny,

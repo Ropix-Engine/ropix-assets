@@ -15,7 +15,7 @@ use crate::{
     },
     mesh::{Bounds, Mesh, MeshPart, Topology, Vertex},
     metadata::{AssetFormat, ImportMetadata, ImportWarning},
-    path::resolve_external_uri,
+    path::{external_target, resolve_external_uri},
     skeleton::{Joint, JointPose, Skeleton, normalize_skin_weights},
     texture::{ColorSpace, Texture, decode_texture_bytes_with_budget},
 };
@@ -94,37 +94,24 @@ fn read_external(
             (base, base)
         }
     };
-    let path = resolve_external_uri(base, root, uri)?;
-    let root = if root.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        root
-    };
-    let root = root.canonicalize().map_err(|e| Error::io(root, e))?;
-    let base = if base.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        base
-    };
-    let base = base.canonicalize().map_err(|e| Error::io(base, e))?;
-    let relative = base
+    let (path, target, root) = external_target(base, root, uri)?;
+    let relative = target
         .strip_prefix(&root)
         .map_err(|_| Error::PathOutsideRoot {
             path: uri.to_owned(),
-        })?
-        .join(uri);
+        })?;
     // the check above preserves the dependency path for packaging. open relative to
     // a directory handle so a changed symlink can't redirect the subsequent read.
     let dir = Dir::open_ambient_dir(&root, ambient_authority()).map_err(|e| Error::io(&root, e))?;
     if !dir
-        .metadata(&relative)
+        .metadata(relative)
         .map_err(|e| Error::io(&path, e))?
         .is_file()
     {
         return Err(Error::InvalidPath(uri.to_owned()));
     }
     let file = dir
-        .open(&relative)
+        .open(relative)
         .map_err(|e| Error::io(&path, e))?
         .into_std();
     let bytes = read_bounded(&path, file, limit)?;
