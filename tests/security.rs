@@ -132,9 +132,17 @@ fn rejects_cyclic_node_hierarchy_and_enforces_limits() {
         { "children": [0] }
       ]
     }"#;
+    let err = import_bytes(
+        json.as_bytes(),
+        Some(AssetFormat::Gltf),
+        &ImportOptions::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, Error::Gltf(message) if message.contains("cyclic")));
+
     let opts = ImportOptions {
         limits: ResourceLimits {
-            max_nodes: 32,
+            max_nodes: 1,
             ..ResourceLimits::default()
         },
         ..ImportOptions::default()
@@ -187,4 +195,18 @@ fn rejects_symlink_escaping_asset_root() {
 
     let err = model_dependencies(&path, &root).unwrap_err();
     assert!(matches!(err, Error::PathOutsideRoot { .. }));
+}
+
+#[test]
+fn rejects_incomplete_image_and_attribute_references() {
+    let opts = ImportOptions::default();
+    for json in [
+        r#"{"asset":{"version":"2.0"},"images":[{}]}"#,
+        r#"{"asset":{"version":"2.0"},"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"#,
+    ] {
+        assert!(matches!(
+            import_bytes(json.as_bytes(), Some(AssetFormat::Gltf), &opts),
+            Err(Error::Gltf(_))
+        ));
+    }
 }

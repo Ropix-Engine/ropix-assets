@@ -2,6 +2,12 @@
 
 All notable changes to `ropix-assets` are documented in this file.
 
+## Unreleased
+
+- Preserve per-texture UV sets and samplers, and cubic animation tangents.
+- Validate glTF structure and enforce input and decoded resource budgets before expanding buffers.
+- Confine external resource reads to the configured asset directory.
+
 ## [0.1.0] - Unreleased
 
 ### Added

@@ -51,6 +51,12 @@ impl KeyframeValue {
 pub struct Keyframe {
     pub time: f32,
     pub value: KeyframeValue,
+    /// The incoming and outgoing derivatives of a cubic spline keyframe.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub tangents: Option<[KeyframeValue; 2]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,7 +94,11 @@ impl AnimationClip {
             }
             let mut prev_t = -1.0_f32;
             for kf in &ch.keyframes {
-                if !kf.time.is_finite() || kf.time < 0.0 || kf.time <= prev_t {
+                if !kf.time.is_finite()
+                    || kf.time < 0.0
+                    || kf.time <= prev_t
+                    || kf.time > self.duration
+                {
                     return Err(Error::InvalidAnimation(format!(
                         "non-monotonic or invalid keyframe time {} on joint '{}'",
                         kf.time, ch.joint_name
@@ -97,6 +107,19 @@ impl AnimationClip {
                 if !kf.value.is_finite() || !kf.value.matches_property(ch.property) {
                     return Err(Error::InvalidAnimation(format!(
                         "invalid keyframe value on joint '{}'",
+                        ch.joint_name
+                    )));
+                }
+                let cubic = ch.interpolation == Interpolation::CubicSpline;
+                if kf.tangents.is_some() != cubic
+                    || kf.tangents.is_some_and(|values| {
+                        values
+                            .into_iter()
+                            .any(|v| !v.is_finite() || !v.matches_property(ch.property))
+                    })
+                {
+                    return Err(Error::InvalidAnimation(format!(
+                        "invalid spline tangents on joint '{}'",
                         ch.joint_name
                     )));
                 }
@@ -124,10 +147,12 @@ mod tests {
                 keyframes: vec![
                     Keyframe {
                         time: 0.0,
+                        tangents: None,
                         value: KeyframeValue::Vec3([0.0, 0.0, 0.0]),
                     },
                     Keyframe {
                         time: 1.0,
+                        tangents: None,
                         value: KeyframeValue::Vec3([1.0, 0.0, 0.0]),
                     },
                 ],

@@ -27,7 +27,9 @@ pub use import::{
     ExternalResources, ImportOptions, ImportedAsset, ResourceLimits, import, import_bytes,
     model_dependencies,
 };
-pub use material::{AlphaMode, Material};
+pub use material::{
+    AlphaMode, MagFilter, Material, MinFilter, TextureSampler, TextureSampling, WrappingMode,
+};
 pub use mesh::{Bounds, Mesh, MeshPart, Topology, Vertex};
 pub use metadata::{
     AssetFormat, ImportMetadata, ImportWarning, detect_format, detect_format_from_bytes,

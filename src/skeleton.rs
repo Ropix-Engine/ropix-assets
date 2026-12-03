@@ -4,8 +4,8 @@
 
 use crate::error::{Error, Result};
 use glam::{Mat4, Quat, Vec3};
-use std::collections::BTreeSet;
 
+/// Legacy Ropix runtime palette size. The importer uses `ResourceLimits::max_skin_joints`.
 pub const MAX_JOINTS_PER_RIG: usize = 64;
 pub const MAX_SKELETON_JOINTS: usize = 4096;
 
@@ -92,30 +92,38 @@ impl Skeleton {
                 limit: max_joints,
             });
         }
-        for (idx, joint) in self.joints.iter().enumerate() {
-            if !joint.inverse_bind.is_finite() || !joint.bind_pose.is_finite() {
-                return Err(Error::InvalidSkeleton(format!(
-                    "joint '{}' has non-finite transform",
-                    joint.name
-                )));
+        let mut state = vec![0u8; self.joints.len()];
+        let mut chain = Vec::new();
+        for idx in 0..self.joints.len() {
+            let mut node = Some(idx);
+            while let Some(i) = node {
+                let joint = self
+                    .joints
+                    .get(i)
+                    .ok_or_else(|| Error::InvalidSkeleton(format!("out-of-range parent {i}")))?;
+                match state[i] {
+                    1 => {
+                        return Err(Error::InvalidSkeleton(format!(
+                            "cycle at joint '{}'",
+                            joint.name
+                        )));
+                    }
+                    2 => break,
+                    _ => {}
+                }
+                if !joint.inverse_bind.is_finite() || !joint.bind_pose.is_finite() {
+                    return Err(Error::InvalidSkeleton(format!(
+                        "joint '{}' has non-finite transform",
+                        joint.name
+                    )));
+                }
+                state[i] = 1;
+                chain.push(i);
+                node = joint.parent;
             }
-            let mut visited = BTreeSet::new();
-            visited.insert(idx);
-            let mut cur = joint.parent;
-            while let Some(p) = cur {
-                if p >= self.joints.len() {
-                    return Err(Error::InvalidSkeleton(format!(
-                        "joint '{}' references out-of-range parent {p}",
-                        joint.name
-                    )));
-                }
-                if !visited.insert(p) {
-                    return Err(Error::InvalidSkeleton(format!(
-                        "skeleton hierarchy cycle detected at joint '{}'",
-                        joint.name
-                    )));
-                }
-                cur = self.joints[p].parent;
+            // mark each traversed chain as complete so shared ancestors are checked once
+            for i in chain.drain(..) {
+                state[i] = 2;
             }
         }
         Ok(())

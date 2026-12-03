@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::error::{Error, Result};
-use image::RgbaImage;
+use image::{ImageDecoder, ImageReader, RgbaImage};
 use std::{io::Cursor, path::Path};
 
 pub const DEFAULT_MAX_TEXTURE_DIM: u32 = 4096;
@@ -71,6 +71,12 @@ impl Texture {
         })
     }
 
+    /// Moves the decoded pixels into an image without copying them.
+    pub fn into_rgba_image(self) -> Result<RgbaImage> {
+        RgbaImage::from_raw(self.width, self.height, self.pixels)
+            .ok_or_else(|| Error::Image("invalid RGBA8 pixel buffer length".into()))
+    }
+
     pub fn has_transparency(&self) -> bool {
         self.pixels.as_chunks::<4>().0.iter().any(|px| px[3] < 250)
     }
@@ -119,14 +125,9 @@ pub fn decode_texture_path(
     color_space: ColorSpace,
     limits: TextureLimits,
 ) -> Result<Texture> {
-    let mut reader = image::ImageReader::open(path)
-        .map_err(|e| Error::io(path, e))?
-        .with_guessed_format()
-        .map_err(|e| Error::io(path, e))?;
-    reader.limits(limits.to_image_limits());
-    let img = reader.decode()?.into_rgba8();
+    let bytes = crate::import::read_file(path, crate::ResourceLimits::default().max_file_bytes)?;
     let name = path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
-    Ok(Texture::from_rgba_image(name, img, color_space))
+    decode_texture_bytes(&bytes, name, color_space, limits)
 }
 
 /// decodes a PNG or JPEG image from memory into an RGBA8 [`Texture`].
@@ -136,11 +137,48 @@ pub fn decode_texture_bytes(
     color_space: ColorSpace,
     limits: TextureLimits,
 ) -> Result<Texture> {
-    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+    decode_texture_bytes_with_budget(bytes, name, color_space, limits, limits.max_alloc)
+}
+
+pub(crate) fn decode_texture_bytes_with_budget(
+    bytes: &[u8],
+    name: Option<String>,
+    color_space: ColorSpace,
+    limits: TextureLimits,
+    remaining: u64,
+) -> Result<Texture> {
+    let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(Error::from)?;
+    decode(reader, name, color_space, limits, remaining)
+}
+
+fn decode(
+    mut reader: ImageReader<impl std::io::BufRead + std::io::Seek>,
+    name: Option<String>,
+    color_space: ColorSpace,
+    limits: TextureLimits,
+    remaining: u64,
+) -> Result<Texture> {
     reader.limits(limits.to_image_limits());
-    let img = reader.decode()?.into_rgba8();
+    let mut decoder = reader.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    let rgba_bytes = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(4);
+    let needed = rgba_bytes.max(decoder.total_bytes());
+    if width == 0 || height == 0 {
+        return Err(Error::Image("empty texture".into()));
+    }
+    crate::import::check_limit(
+        "decoded texture bytes",
+        usize::try_from(needed).unwrap_or(usize::MAX),
+        limits.max_alloc.min(remaining).min(isize::MAX as u64) as usize,
+    )?;
+    let mut decoder_limits = limits.to_image_limits();
+    decoder_limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(decoder_limits)?;
+    let img = image::DynamicImage::from_decoder(decoder)?.into_rgba8();
     Ok(Texture::from_rgba_image(name, img, color_space))
 }
 

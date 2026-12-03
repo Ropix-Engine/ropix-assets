@@ -20,6 +20,8 @@ default = []
 serde = ["dep:serde", "glam/serde"]
 
 [dependencies]
+base64 = "0.22"
+cap-std = "4"
 bytemuck = { version = "1.25", features = ["derive"] }
 glam = { version = "0.33", features = ["bytemuck"] }
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
