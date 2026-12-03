@@ -232,7 +232,11 @@ fn check_accessor_range(
     Ok(())
 }
 
-fn check_accessors(doc: &gltf::Document, buffers: &[Cow<'_, [u8]>]) -> Result<()> {
+fn check_accessors(
+    doc: &gltf::Document,
+    buffers: &[Cow<'_, [u8]>],
+    max_sparse_indices: usize,
+) -> Result<()> {
     for view in doc.views() {
         let len = view.buffer().length();
         if view.length() == 0
@@ -247,6 +251,7 @@ fn check_accessors(doc: &gltf::Document, buffers: &[Cow<'_, [u8]>]) -> Result<()
             )));
         }
     }
+    let mut sparse_indices = 0usize;
     for a in doc.accessors() {
         if a.count() == 0 {
             return Err(Error::Gltf(format!(
@@ -258,6 +263,8 @@ fn check_accessors(doc: &gltf::Document, buffers: &[Cow<'_, [u8]>]) -> Result<()
             check_accessor_range(view, a.offset(), a.count(), a.size())?;
         }
         if let Some(sparse) = a.sparse() {
+            sparse_indices = sparse_indices.saturating_add(sparse.count());
+            check_limit("sparse indices", sparse_indices, max_sparse_indices)?;
             let indices = sparse.indices();
             let values = sparse.values();
             let view = indices.view();
@@ -408,7 +415,12 @@ fn import_gltf_inner(
         )?;
         buffers.push(data);
     }
-    check_accessors(&doc, &buffers)?;
+    let max_sparse_indices = limits
+        .max_vertices
+        .saturating_add(limits.max_indices)
+        .saturating_add(limits.max_keyframes)
+        .saturating_add(limits.max_joints);
+    check_accessors(&doc, &buffers, max_sparse_indices)?;
 
     // determine which images are used in linear vs sRGB slots
     let mut image_spaces: HashMap<usize, ColorSpace> = HashMap::new();
@@ -556,6 +568,7 @@ fn import_gltf_inner(
         .filter_map(|n| n.mesh().and_then(|_| n.skin()).map(|s| s.index()))
         .collect();
 
+    let mut name_bytes = 0usize;
     let mut joints: Vec<Joint> = Vec::new();
     let mut skin_bindings: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut node_to_joint_idx: HashMap<usize, usize> = HashMap::new();
@@ -634,10 +647,13 @@ fn import_gltf_inner(
         skin_bindings.insert(skin.index(), (base, count));
         for (i, node_id) in joint_nodes.into_iter().enumerate() {
             let node = &gltf_nodes[node_id];
-            let name = node
-                .name()
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("joint_{node_id}"));
+            let name = if let Some(name) = node.name() {
+                name_bytes = name_bytes.saturating_add(name.len());
+                check_limit("joint name bytes", name_bytes, limits.max_file_bytes)?;
+                name.to_owned()
+            } else {
+                format!("joint_{node_id}")
+            };
             let parent = node_parents
                 .get(&node_id)
                 .and_then(|p| local_map.get(p).copied());
@@ -665,6 +681,7 @@ fn import_gltf_inner(
 
     // traverse scene nodes and build mesh parts
     let mut parts = Vec::new();
+    check_limit("scene roots", scene.nodes().len(), limits.max_nodes)?;
     let mut pending: Vec<_> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -951,7 +968,9 @@ fn import_gltf_inner(
                 ));
                 continue;
             };
-            let joint_name = skeleton.as_ref().unwrap().joints[joint_idx].name.clone();
+            let joint_name = &skeleton.as_ref().unwrap().joints[joint_idx].name;
+            name_bytes = name_bytes.saturating_add(joint_name.len());
+            check_limit("joint name bytes", name_bytes, limits.max_file_bytes)?;
             use gltf::animation::{Property, util::ReadOutputs};
             check_kind(&input, Dimensions::Scalar, &[DataType::F32])?;
             let property = match ch.target().property() {
@@ -1030,7 +1049,7 @@ fn import_gltf_inner(
                 });
             }
             channels.push(AnimationChannel {
-                joint_name,
+                joint_name: joint_name.clone(),
                 joint_index: Some(joint_idx),
                 property,
                 interpolation: interp,

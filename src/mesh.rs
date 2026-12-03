@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use std::collections::BTreeMap;
 
-/// interleaved 56-byte vertex matching standard rigid and 4-bone skinned meshes.
+/// interleaved 64-byte vertex matching standard rigid and 4-bone skinned meshes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -185,6 +185,14 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vertex_layout_matches_interleaved_buffers() {
+        assert_eq!(size_of::<Vertex>(), 64);
+        assert_eq!(std::mem::offset_of!(Vertex, uv), 24);
+        assert_eq!(std::mem::offset_of!(Vertex, joints), 32);
+        assert_eq!(std::mem::offset_of!(Vertex, weights), 48);
+    }
 
     #[test]
     fn validates_mesh_part_indices_and_finiteness() {
